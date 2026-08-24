@@ -1,5 +1,7 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthenticateWithRedirectCallback } from '@clerk/clerk-react';
+import { hasClerk } from './lib/clerk';
 import { ThemeProvider } from './context/ThemeContext';
 import { AppDataProvider } from './context/AppDataContext';
 import { AccessibilityEffects } from './context/AccessibilityEffects';
@@ -24,6 +26,21 @@ const Contact = lazy(() => import('./pages/Contact').then(m => ({ default: m.Con
 const Onboarding = lazy(() => import('./pages/Onboarding').then(m => ({ default: m.Onboarding })));
 const Permissions = lazy(() => import('./pages/Permissions').then(m => ({ default: m.Permissions })));
 const Preferences = lazy(() => import('./pages/Preferences').then(m => ({ default: m.Preferences })));
+const Licenses = lazy(() => import('./pages/Licenses').then(m => ({ default: m.Licenses })));
+const PoseSpike = import.meta.env.DEV
+  ? lazy(() => import('./pages/PoseSpike').then(m => ({ default: m.PoseSpike })))
+  : null;
+
+// Dev-only authoring tool. Gated behind import.meta.env.DEV so Vite dead-code
+// eliminates both this lazy() call and the /dev/pose-editor route below from
+// production builds — the PoseEditor chunk never ships.
+const PoseEditor = import.meta.env.DEV
+  ? lazy(() => import('./pages/PoseEditor').then((m) => ({ default: m.PoseEditor })))
+  : null;
+
+const PoseCapture = import.meta.env.DEV
+  ? lazy(() => import('./pages/PoseCapture').then((m) => ({ default: m.PoseCapture })))
+  : null;
 
 // Lightweight route-transition fallback, theme-aware via CSS variables.
 function PageFallback() {
@@ -32,6 +49,13 @@ function PageFallback() {
       <div className="w-8 h-8 rounded-full border-2 border-border border-t-primary animate-spin" />
     </div>
   );
+}
+
+// Finalizes a Clerk OAuth redirect (Google). Only meaningful with Clerk
+// configured; otherwise there is no session to complete, so bounce to /auth.
+function SsoCallback() {
+  if (!hasClerk) return <Navigate to="/auth" replace />;
+  return <AuthenticateWithRedirectCallback />;
 }
 
 function App() {
@@ -47,6 +71,8 @@ function App() {
                 {/* Public */}
                 <Route path="/" element={<Landing />} />
                 <Route path="/auth" element={<Auth />} />
+                {/* Clerk OAuth (Google) redirect lands here to finalize the session. */}
+                <Route path="/sso-callback" element={<SsoCallback />} />
                 {/* Authenticated, mid-onboarding (no onboarding-complete guard) */}
                 <Route element={<RequireAuth requireOnboarded={false} />}>
                   <Route path="/onboarding" element={<Onboarding />} />
@@ -65,10 +91,24 @@ function App() {
                   <Route path="/analytics" element={<Analytics />} />
                   <Route path="/settings" element={<Settings />} />
                   <Route path="/about" element={<About />} />
+                  <Route path="/licenses" element={<Licenses />} />
                   <Route path="/profile" element={<Profile />} />
                   <Route path="/contact" element={<Contact />} />
                 </Route>
               </Route>
+
+              {/* Dev-only authoring tool, standalone (no sidebar, no auth). */}
+              {import.meta.env.DEV && PoseEditor && (
+                <Route path="/dev/pose-editor" element={<PoseEditor />} />
+              )}
+              {/* Dev-only pose-authoring harness (window.__setPose / __frameOnBone). */}
+              {import.meta.env.DEV && PoseSpike && (
+                <Route path="/dev/pose-spike" element={<PoseSpike />} />
+              )}
+              {/* Dev-only live webcam-to-VRM pose capture verification. */}
+              {import.meta.env.DEV && PoseCapture && (
+                <Route path="/dev/pose-capture" element={<PoseCapture />} />
+              )}
             </Routes>
             <ConsentBanner />
           </Suspense>
